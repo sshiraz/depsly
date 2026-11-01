@@ -281,7 +281,7 @@ depsly recommend package-lock.json
 
 ## 🚧 Status
 
-Early release (v0.1.13)
+Early release (v0.1.14)
 
 Core features are stable:
 - analyze
@@ -302,6 +302,15 @@ Core features are stable:
 - telemetry
   Opt-in anonymous command-level usage telemetry with local queueing, batch flush, and reference ingest/reporting tooling
 - scripts/scan_repos.py batch workflow
+
+---
+
+## ☕ Support Depsly
+
+Find Depsly useful? [Buy me a coffee](https://buymeacoffee.com/depsly) to help
+support ongoing development. The CLI remains free and open source.
+
+You can also find the link with `depsly support` or `depsly --help`.
 
 ---
 

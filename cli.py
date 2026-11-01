@@ -693,7 +693,7 @@ def _format_trace_result(result) -> str:
     return "\n".join(lines)
 
 
-@click.group()
+@click.group(epilog="Find Depsly useful? Support development: https://buymeacoffee.com/depsly")
 def cli() -> None:
     """Depsly — dependency risk intelligence for JS/TS dependency graphs.
 
@@ -713,6 +713,13 @@ def cli() -> None:
     package-lock.json (npm v2/v3), yarn.lock (Yarn v1), or pnpm-lock.yaml as input. Structural analysis
     only — does not guarantee install, build, or runtime correctness.
     """
+
+
+@cli.command("support")
+def support() -> None:
+    """Show how to support Depsly's development."""
+    click.echo("Find Depsly useful? Help support its development:")
+    click.echo("https://buymeacoffee.com/depsly")
 
 
 @cli.group("telemetry")
