@@ -136,8 +136,24 @@ class TestAnalyzeGraph:
     def test_transitive_dependency_count(self):
         graph = build_graph(simple_graph_data())
         report = analyze_graph(graph)
-        # react, lodash, loose-envify (excludes root)
-        assert report.transitive_dependency_count == 3
+        # Indirect only: loose-envify. react and lodash are direct, so not counted here.
+        assert report.transitive_dependency_count == 1
+
+    def test_direct_plus_transitive_is_reachable_total(self):
+        """A direct dependency that is also reachable via another package is counted once."""
+        data = {
+            "root": "app@1.0.0",
+            "packages": {
+                "app@1.0.0": {"name": "app", "version": "1.0.0", "dependencies": ["A@1.0.0", "B@1.0.0"]},
+                "A@1.0.0": {"name": "A", "version": "1.0.0", "dependencies": ["B@1.0.0", "C@1.0.0"]},
+                "B@1.0.0": {"name": "B", "version": "1.0.0", "dependencies": []},
+                "C@1.0.0": {"name": "C", "version": "1.0.0", "dependencies": []},
+            },
+        }
+        report = analyze_graph(build_graph(data))
+        assert report.direct_dependency_count == 2  # A, B
+        assert report.transitive_dependency_count == 1  # C only; B is direct
+        assert report.direct_dependency_count + report.transitive_dependency_count == 3
 
     def test_unresolved_dependency_count(self):
         graph = build_graph(missing_dep_data())
@@ -202,7 +218,7 @@ class TestAnalyzeGraph:
         report = analyze_graph(graph)
         assert report.total_nodes == 5
         assert report.direct_dependency_count == 2
-        assert report.transitive_dependency_count == 4
+        assert report.transitive_dependency_count == 2  # 4 reachable - 2 direct
         assert report.max_depth == 3
         assert report.has_cycle is False
         assert report.unresolved_dependency_count == 0
@@ -365,8 +381,8 @@ class TestRemovalSimulation:
     def test_removal_affects_transitive(self):
         graph = build_graph(shared_transitive_data())
         result = analyze_removal_impact(graph, "C@1.0.0")
-        assert result.before_report.transitive_dependency_count == 4
-        assert result.after_report.transitive_dependency_count == 2  # A, B
+        assert result.before_report.transitive_dependency_count == 2  # C, D (A, B are direct)
+        assert result.after_report.transitive_dependency_count == 0  # only A, B remain, both direct
 
     def test_nonexistent_package(self):
         graph = build_graph(shared_transitive_data())

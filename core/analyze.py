@@ -119,8 +119,12 @@ def analyze_graph(graph: DependencyGraph, *, fanout_limit: int = 10) -> GraphRep
 
     root = graph.root
     if root is not None:
-        direct = len(root.dependencies)
-        transitive = len(collect_transitive_deps(graph))
+        direct_keys = {dep.key for dep in root.dependencies}
+        direct = len(direct_keys)
+        # Transitive = reachable only through other packages. collect_transitive_deps
+        # returns everything reachable (direct included), so subtract the direct set;
+        # otherwise direct + transitive double-counts direct dependencies.
+        transitive = len(collect_transitive_deps(graph) - direct_keys)
     else:
         direct = 0
         transitive = 0
