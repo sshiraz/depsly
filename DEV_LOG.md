@@ -29,3 +29,8 @@
 - Improved human-readable `depsly analyze` output with direct/transitive blast-radius labeling and guidance to `recommend` and `trace`
 - Updated packaging metadata and README for `pipx`/PyPI release preparation
 - Reduced duplicate simulation work during recommendation generation by reusing precomputed impact data
+
+## 2026-12-18
+- Fixed `pnpm-lock.yaml` parsing for lockfiles written by newer pnpm as two YAML documents (pnpm's own env lockfile, then the project lockfile). The env document is skipped; a file with more than one project document is rejected with a clear error. Previously these failed with "Invalid pnpm-lock.yaml". Verified against the public directus/directus and ckeditor/ckeditor5 lockfiles.
+- pnpm peer-dependency variants (e.g. `foo@5.4.0(supports-color@7.2.0)`) now collapse into one `name@version` node with the union of their dependencies; the suffix no longer appears in output.
+- pnpm ingestion now reports `workspace_package_keys`, and `recommend` skips the project's own workspace packages (previously a Directus workspace package was the top removal recommendation).

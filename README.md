@@ -281,7 +281,7 @@ depsly recommend package-lock.json
 
 ## 🚧 Status
 
-Early release (v0.1.14)
+Early release (v0.1.15)
 
 Core features are stable:
 - analyze

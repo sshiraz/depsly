@@ -24,9 +24,14 @@ def recommend_packages(
     total_reachable_nodes = len(traverse_bfs(graph))
     recommendations: list[Recommendation] = []
 
+    # The project's own workspace packages are not third-party dependencies to remove.
+    workspace_keys = set(normalized_data.get("workspace_package_keys", ())) if normalized_data else set()
+
     for package_key in sorted(graph.nodes):
         classification = classifications[package_key]
         if classification.is_root or classification.depth_from_root is None:
+            continue
+        if package_key in workspace_keys:
             continue
 
         removed_count = removed_counts.get(package_key, 0)

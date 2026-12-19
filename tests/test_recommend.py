@@ -240,3 +240,21 @@ class TestRecommendPackages:
         by_key = {r.package_key: r for r in recommendations}
         assert by_key["leaf@1"].impact_score == 0.25
         assert by_key["leaf@1"].recommendation_type == "TRACE_UPSTREAM"
+
+
+def test_workspace_packages_are_not_recommended():
+    data = {
+        "root": "monorepo@1.0.0",
+        "packages": {
+            "monorepo@1.0.0": {"name": "monorepo", "version": "1.0.0", "dependencies": ["internal-tool@0.0.0"]},
+            "internal-tool@0.0.0": {"name": "internal-tool", "version": "0.0.0", "dependencies": ["heavy@2.0.0"]},
+            "heavy@2.0.0": {"name": "heavy", "version": "2.0.0", "dependencies": ["leaf@1.0.0"]},
+            "leaf@1.0.0": {"name": "leaf", "version": "1.0.0", "dependencies": []},
+        },
+        "workspace_package_keys": ("internal-tool@0.0.0",),
+    }
+
+    keys = [r.package_key for r in recommend_packages(build_graph(data), normalized_data=data)]
+
+    assert "internal-tool@0.0.0" not in keys
+    assert keys[0] == "heavy@2.0.0"  # its third-party dependency is still ranked

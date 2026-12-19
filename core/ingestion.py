@@ -269,7 +269,9 @@ def parse_pnpm_lock(
             elif isinstance(package_data.get(section), dict):
                 dependency_requests.update({name: str(value) for name, value in package_data[section].items()})
 
-        normalized_packages[canonical_key]["dependencies"] = _pnpm_resolve_dependency_requests(
+        # Several snapshot ids (peer-dependency variants) can share one canonical
+        # name@version node, so union their dependencies instead of overwriting.
+        resolved = _pnpm_resolve_dependency_requests(
             dependency_requests,
             importer_path=None,
             lockfile=lockfile,
@@ -277,6 +279,10 @@ def parse_pnpm_lock(
             importer_keys_by_path=importer_keys_by_path,
             importer_keys_by_name=importer_keys_by_name,
         )
+        normalized_packages[canonical_key]["dependencies"].extend(
+            dep_key for dep_key in resolved if dep_key != canonical_key
+        )
+        normalized_packages[canonical_key]["install_paths"].append(f"pnpm:{raw_id}")
 
     root_key = importer_keys_by_path["."]
     root_entry = normalized_packages[root_key]
@@ -306,6 +312,8 @@ def parse_pnpm_lock(
         "root": root_key,
         "packages": normalized_packages,
         "root_dev_dependency_keys": tuple(sorted(set(root_dev_keys))),
+        # The project's own workspace packages: part of the graph, never removal candidates.
+        "workspace_package_keys": tuple(sorted(set(importer_keys_by_path.values()) - {root_key})),
     }
 
 
@@ -611,13 +619,40 @@ def _read_yaml_file(path: Path) -> dict:
         ) from exc
 
     try:
-        decoded = yaml.safe_load(path.read_text(encoding="utf-8"))
+        documents = [doc for doc in yaml.safe_load_all(path.read_text(encoding="utf-8")) if doc is not None]
     except Exception as exc:
         raise IngestionError(f"Invalid pnpm-lock.yaml near {path}") from exc
 
-    if decoded is None:
+    if not documents:
         return {}
-    return decoded
+    if len(documents) == 1:
+        return documents[0]
+
+    # Newer pnpm writes its own toolchain ("env lockfile") as a separate YAML
+    # document ahead of the project lockfile. Skip it and keep the project one.
+    project_documents = [doc for doc in documents if not _is_pnpm_env_document(doc)]
+    if len(project_documents) != 1:
+        raise IngestionError(
+            f"pnpm-lock.yaml near {path} has {len(documents)} YAML documents; "
+            f"expected one project lockfile, found {len(project_documents)}."
+        )
+    return project_documents[0]
+
+
+_PNPM_ENV_IMPORTER_FIELDS = {"configDependencies", "packageManagerDependencies"}
+
+
+def _is_pnpm_env_document(doc: object) -> bool:
+    """True for pnpm's env lockfile document (pnpm itself and config dependencies)."""
+    if not isinstance(doc, dict):
+        return False
+    importers = doc.get("importers")
+    if not isinstance(importers, dict) or not importers:
+        return False
+    return all(
+        isinstance(importer, dict) and set(importer) <= _PNPM_ENV_IMPORTER_FIELDS
+        for importer in importers.values()
+    )
 
 
 def _pnpm_importer_key(lockfile: Path, importer_path: str) -> tuple[str, str]:
@@ -769,9 +804,14 @@ def _normalize_linked_importer_path(lockfile: Path, importer_path: str | None, l
 
 
 def _pnpm_canonical_key(raw_id: str) -> str:
+    """name@version for a pnpm package id, without the peer-dependency suffix.
+
+    pnpm v6+ ids such as ``foo@5.4.0(supports-color@7.2.0)`` describe one install
+    of ``foo@5.4.0`` resolved against particular peers; they are the same package.
+    """
     raw_id = raw_id.lstrip("/")
     name = _selector_name(raw_id)
-    version = raw_id[len(name) + 1 :]
+    version = raw_id[len(name) + 1 :].split("(", 1)[0]
     return f"{name}@{version}"
 
 

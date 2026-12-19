@@ -188,6 +188,71 @@ supports-color@^7.1.0:
   version "7.2.0"
 """
 
+# The env lockfile document newer pnpm writes ahead of the project lockfile.
+PNPM_ENV_DOCUMENT = """lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    configDependencies: {}
+    packageManagerDependencies:
+      pnpm:
+        specifier: 12.4.1
+        version: 12.4.1
+
+packages:
+
+  '@pnpm/exe.darwin-arm64@12.4.1':
+    resolution: {integrity: sha512-abc}
+
+snapshots:
+
+  '@pnpm/exe.darwin-arm64@12.4.1': {}
+"""
+
+# One package (server@5.4.0) installed twice against different peers.
+PNPM_PEER_VARIANT_LOCKFILE = """lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    dependencies:
+      server:
+        specifier: ^5.4.0
+        version: 5.4.0(supports-color@7.2.0)
+
+packages:
+
+  server@5.4.0:
+    resolution: {integrity: sha512-test}
+
+  debug@4.3.4:
+    resolution: {integrity: sha512-test}
+
+  supports-color@7.2.0:
+    resolution: {integrity: sha512-test}
+
+  supports-color@8.1.1:
+    resolution: {integrity: sha512-test}
+
+snapshots:
+
+  server@5.4.0(supports-color@7.2.0):
+    dependencies:
+      debug: 4.3.4
+      supports-color: 7.2.0
+
+  server@5.4.0(supports-color@8.1.1):
+    dependencies:
+      supports-color: 8.1.1
+
+  debug@4.3.4: {}
+
+  supports-color@7.2.0: {}
+
+  supports-color@8.1.1: {}
+"""
+
 PNPM_LOCKFILE = """lockfileVersion: '9.0'
 
 importers:
@@ -551,6 +616,50 @@ class TestParsePnpmLock:
         assert "supports-color@7.2.0" in workspace["dependencies"]
         chalk = result["packages"]["chalk@4.1.2"]
         assert "ansi-styles@4.3.0" in chalk["dependencies"]
+
+    def test_parse_pnpm_lock_skips_env_lockfile_document(self, tmp_path):
+        (tmp_path / "package.json").write_text(json.dumps({"name": "pnpm-app", "version": "1.0.0"}))
+        (tmp_path / "packages" / "local-utils").mkdir(parents=True)
+        lockfile = tmp_path / "pnpm-lock.yaml"
+        lockfile.write_text("---\n" + PNPM_ENV_DOCUMENT + "\n---\n" + PNPM_LOCKFILE)
+
+        result = parse_pnpm_lock(lockfile)
+
+        assert result["root"] == "pnpm-app@1.0.0"
+        assert "chalk@4.1.2" in result["packages"]["pnpm-app@1.0.0"]["dependencies"]
+        assert not any(key.startswith("@pnpm/exe") for key in result["packages"])
+
+    def test_parse_pnpm_lock_collapses_peer_variants_into_one_package(self, tmp_path):
+        (tmp_path / "package.json").write_text(json.dumps({"name": "peer-app", "version": "1.0.0"}))
+        lockfile = tmp_path / "pnpm-lock.yaml"
+        lockfile.write_text(PNPM_PEER_VARIANT_LOCKFILE)
+
+        result = parse_pnpm_lock(lockfile)
+
+        assert not any("(" in key for key in result["packages"])
+        assert result["packages"]["peer-app@1.0.0"]["dependencies"] == ["server@5.4.0"]
+        server = result["packages"]["server@5.4.0"]
+        # Union of both variants' dependencies, one node.
+        assert server["dependencies"] == ["debug@4.3.4", "supports-color@7.2.0", "supports-color@8.1.1"]
+        assert "pnpm:server@5.4.0(supports-color@7.2.0)" in server["install_paths"]
+
+    def test_parse_pnpm_lock_lists_workspace_packages(self, tmp_path):
+        (tmp_path / "package.json").write_text(json.dumps({"name": "pnpm-app", "version": "1.0.0"}))
+        (tmp_path / "packages" / "local-utils").mkdir(parents=True)
+        (tmp_path / "packages" / "local-utils" / "package.json").write_text(
+            json.dumps({"name": "local-utils", "version": "0.2.0"})
+        )
+        lockfile = tmp_path / "pnpm-lock.yaml"
+        lockfile.write_text(PNPM_LOCKFILE)
+
+        assert parse_pnpm_lock(lockfile)["workspace_package_keys"] == ("local-utils@0.2.0",)
+
+    def test_parse_pnpm_lock_rejects_ambiguous_multi_document(self, tmp_path):
+        lockfile = tmp_path / "pnpm-lock.yaml"
+        lockfile.write_text(PNPM_LOCKFILE + "\n---\n" + PNPM_LOCKFILE)
+
+        with pytest.raises(IngestionError, match="expected one project lockfile, found 2"):
+            parse_pnpm_lock(lockfile)
 
     def test_parse_lockfile_dispatches_pnpm_lock(self, tmp_path):
         (tmp_path / "package.json").write_text(json.dumps({
