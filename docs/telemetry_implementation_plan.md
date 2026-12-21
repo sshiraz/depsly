@@ -72,6 +72,7 @@ Instrument these commands first:
 - `save-scan`
 - `list-scans`
 - `compare-scans`
+- `diff`
 - `graph-html`
 
 Do not instrument internals at package level.

@@ -11,8 +11,10 @@ import click
 
 from core.analyze import analyze_graph, analyze_removal_impact, GraphReport, RemovalSimulationReport
 from core.classify import classify_all_packages
+from core.diff import diff_lockfiles, render_diff_markdown, render_diff_text
 from core.export import (
     ANALYZE_SCHEMA_VERSION,
+    DIFF_SCHEMA_VERSION,
     SIMULATE_REMOVE_SCHEMA_VERSION,
     TRACE_SCHEMA_VERSION,
     export_command_meta,
@@ -1160,6 +1162,75 @@ def compare_scans(before_scan: Path, after_scan: Path, as_json: bool) -> None:
             success=False,
             options=options,
             total_nodes=None,
+            failure_category=failure_category_for_exception(e),
+        )
+        raise click.ClickException(str(e))
+
+
+@cli.command("diff")
+@click.argument("before_lockfile", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("after_lockfile", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option(
+    "--include-dev/--no-dev",
+    default=True,
+    help="Include devDependencies (default: yes).",
+)
+@click.option(
+    "--format",
+    "output_format",
+    type=click.Choice(["text", "json", "markdown"]),
+    default="text",
+    show_default=True,
+    help="Output format. Use markdown for pull requests and CI summaries.",
+)
+def diff(before_lockfile: Path, after_lockfile: Path, include_dev: bool, output_format: str) -> None:
+    """Show which packages changed between two lockfiles.
+
+    Reports added, removed and updated packages, new duplicate versions, and
+    how many new packages each new or updated direct dependency brings in.
+    A package shared by two direct dependencies counts towards both.
+
+    Workspace packages are covered, so totals can be higher than in
+    `analyze`, which starts from the root package only.
+
+    To compare with another branch, keep the lockfile's own filename:
+
+    \b
+      mkdir -p /tmp/base
+      git show main:package-lock.json > /tmp/base/package-lock.json
+      depsly diff /tmp/base/package-lock.json package-lock.json
+
+    For yarn.lock, copy package.json next to it as well.
+    """
+    started_at = perf_counter()
+    total_nodes: int | None = None
+    options = {"include_dev": include_dev, "json": output_format == "json"}
+    try:
+        result = diff_lockfiles(before_lockfile, after_lockfile, include_dev=include_dev)
+        total_nodes = result["summary"]["total"]["after"]
+        if output_format == "json":
+            meta = export_command_meta(
+                command="diff", schema_version=DIFF_SCHEMA_VERSION, include_dev=include_dev
+            )
+            click.echo(json_mod.dumps({"meta": meta, **result}, indent=2))
+        elif output_format == "markdown":
+            click.echo(render_diff_markdown(result))
+        else:
+            click.echo(render_diff_text(result))
+        _record_telemetry(
+            command="diff",
+            started_at=started_at,
+            success=True,
+            options=options,
+            total_nodes=total_nodes,
+        )
+    except Exception as e:
+        _record_telemetry(
+            command="diff",
+            started_at=started_at,
+            success=False,
+            options=options,
+            total_nodes=total_nodes,
             failure_category=failure_category_for_exception(e),
         )
         raise click.ClickException(str(e))

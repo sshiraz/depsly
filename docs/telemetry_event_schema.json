@@ -58,6 +58,7 @@
         "save-scan",
         "list-scans",
         "compare-scans",
+        "diff",
         "graph-html"
       ]
     },

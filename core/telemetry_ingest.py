@@ -21,6 +21,7 @@ ALLOWED_COMMANDS = {
     "save-scan",
     "list-scans",
     "compare-scans",
+    "diff",
     "graph-html",
 }
 ALLOWED_PLATFORMS = {"macos", "linux", "windows", "unknown"}

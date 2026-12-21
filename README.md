@@ -141,6 +141,21 @@ depsly compare-scans ~/.depsly/scans/frontend-2026-04-11T10-15-43Z.json ~/.depsl
 
 ---
 
+### See what a branch changes
+
+```bash
+mkdir -p /tmp/base
+git show main:package-lock.json > /tmp/base/package-lock.json
+depsly diff /tmp/base/package-lock.json package-lock.json
+```
+
+Lists added, removed and updated packages, new duplicate versions, and how many
+new packages each direct dependency brings in. Use `--format markdown` for a pull
+request or CI summary, or `--format json` for scripts. For `yarn.lock`, copy
+`package.json` next to it as well.
+
+---
+
 ### Open the dependency graph in your browser
 
 ```bash
@@ -268,6 +283,7 @@ depsly simulate-remove --help
 depsly save-scan --help
 depsly list-scans --help
 depsly compare-scans --help
+depsly diff --help
 depsly graph-html --help
 ```
 
@@ -295,6 +311,7 @@ Core features are stable:
 - save-scan
 - list-scans
 - compare-scans
+- diff (unreleased)
 - package-lock.json v1 support
 - pnpm-lock.yaml support
 - graph-html
