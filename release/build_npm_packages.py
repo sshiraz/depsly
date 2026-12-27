@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE = ROOT / "npm" / "depsly"
 SCOPE = "@depsly"
 REPOSITORY = {"type": "git", "url": "git+https://github.com/sshiraz/depsly.git"}
-AUTHOR = "Convologix LLC"
+AUTHOR = "Sabri Shiraz"
 
 # platform key -> (npm os, npm cpu, human label)
 PLATFORMS: dict[str, tuple[str, str, str]] = {

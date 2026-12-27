@@ -7,7 +7,7 @@
   "bugs": "https://github.com/sshiraz/depsly/issues",
   "repository": { "type": "git", "url": "git+https://github.com/sshiraz/depsly.git" },
   "license": "MIT",
-  "author": "Convologix LLC",
+  "author": "Sabri Shiraz",
   "bin": { "depsly": "bin/depsly.js" },
   "files": ["bin", "README.md", "LICENSE"],
   "engines": { "node": ">=18" },
