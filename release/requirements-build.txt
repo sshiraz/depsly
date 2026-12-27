@@ -1,0 +1,5 @@
+# Exact versions for the standalone binary build (release/build_binary.py).
+# Bump deliberately; every npm binary ships these.
+pyinstaller==6.22.3
+click==8.3.2
+PyYAML==6.0.5
