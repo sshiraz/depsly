@@ -1,0 +1,15 @@
+{
+  "name": "depsly",
+  "version": "0.0.0",
+  "description": "Local-first structural dependency analysis for npm, Yarn and pnpm lockfiles.",
+  "keywords": ["dependencies", "lockfile", "package-lock", "pnpm", "yarn", "dependency-analysis", "supply-chain"],
+  "homepage": "https://github.com/sshiraz/depsly",
+  "bugs": "https://github.com/sshiraz/depsly/issues",
+  "repository": { "type": "git", "url": "git+https://github.com/sshiraz/depsly.git" },
+  "license": "MIT",
+  "author": "Convologix LLC",
+  "bin": { "depsly": "bin/depsly.js" },
+  "files": ["bin", "README.md", "LICENSE"],
+  "engines": { "node": ">=18" },
+  "optionalDependencies": {}
+}
