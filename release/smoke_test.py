@@ -28,9 +28,12 @@ def run(command: list[str], *args: str) -> str:
     completed = subprocess.run(
         [*command, *args],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=120,
-        # Never send telemetry from a smoke run.
+        # Never send telemetry from a smoke run. Output is captured through a
+        # pipe, which on Windows is where a legacy code page breaks printing;
+        # tests/test_cli_encoding.py covers that path on every platform.
         env={**os.environ, "DEPSLY_TELEMETRY": "0"},
     )
     if completed.returncode != 0:
