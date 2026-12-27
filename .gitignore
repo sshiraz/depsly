@@ -17,3 +17,10 @@ frontend/dist/
 
 # Env
 .env
+
+# Standalone binary and npm release builds
+build/
+dist-bin/
+npm-dist/
+bins/
+.venv-release/

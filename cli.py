@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json as json_mod
+import sys
 import webbrowser
 from pathlib import Path
 from time import perf_counter
@@ -1514,5 +1515,26 @@ def simulate_remove(lockfile: Path, package_key: str, include_dev: bool, as_json
         raise click.ClickException(str(e))
 
 
+def _use_utf8_output() -> None:
+    """Write output as UTF-8 even when the platform default can't encode it.
+
+    The output uses characters such as arrows. On Windows, when output goes to
+    a pipe or a file, Python falls back to a legacy code page (cp1252) that has
+    no arrow, and printing it raises UnicodeEncodeError before anything useful
+    appears. CI logs and `depsly analyze > report.txt` both hit that.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "")
+        reconfigure = getattr(stream, "reconfigure", None)
+        if encoding != "utf8" and reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
+def main() -> None:
+    """Console entry point: `depsly` from pip, and the standalone binary."""
+    _use_utf8_output()
+    cli(prog_name="depsly")
+
+
 if __name__ == "__main__":
-    cli()
+    main()

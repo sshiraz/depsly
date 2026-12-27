@@ -68,6 +68,16 @@ pipx install --python python3.11 depsly
 pip install depsly
 ```
 
+### npm, no Python needed (unreleased)
+
+```bash
+npx depsly analyze package-lock.json
+```
+
+The npm package runs a standalone build of the same CLI on macOS (arm64,
+x64), Linux with glibc (arm64, x64) and Windows (x64). It has no install
+scripts and is published from GitHub Actions with npm provenance.
+
 ---
 
 ## 🚀 Quick Start
@@ -356,3 +366,9 @@ Depsly helps you move from:
 to:
 
 “Here’s exactly what I should look at first.”
+
+---
+
+## License
+
+MIT. Copyright (c) 2026 Convologix LLC. See [LICENSE](LICENSE).
