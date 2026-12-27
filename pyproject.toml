@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.scripts]
-depsly = "cli:cli"
+depsly = "cli:main"
 
 [tool.setuptools.packages.find]
 include = ["core*"]

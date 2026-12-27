@@ -1,6 +1,6 @@
 """PyInstaller entry point for the standalone depsly binary."""
 
-from cli import cli
+from cli import main
 
 if __name__ == "__main__":
-    cli(prog_name="depsly")
+    main()

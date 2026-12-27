@@ -49,7 +49,8 @@ jobs:
   build:
     needs: version
     strategy:
-      fail-fast: true
+      # Let every platform finish, so one run shows every platform's problems.
+      fail-fast: false
       matrix:
         include:
           - { key: darwin-arm64, runner: macos-15, exe: depsly }
