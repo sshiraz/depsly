@@ -35,6 +35,7 @@ So you can decide **where to spend your time**.
 ## ✨ What Depsly Does
 
 - Builds a full dependency graph from `package-lock.json`, `yarn.lock`, or `pnpm-lock.yaml`
+- Shows what a branch or pull request changes in your dependencies
 - Analyzes structural risk (depth, fanout, transitive exposure)
 - Ranks dependencies by **impact × actionability**
 - Explains why transitive dependencies exist
@@ -48,7 +49,22 @@ So you can decide **where to spend your time**.
 
 ## ⚡ Install
 
-### Recommended (pipx)
+### npm, no Python needed
+
+```bash
+npx depsly analyze package-lock.json
+```
+
+Or install it into a project with `npm install --save-dev depsly`.
+
+The npm package runs a standalone build of the same CLI on macOS (arm64,
+x64), Linux with glibc (arm64, x64) and Windows (x64). It has no install
+scripts and is published from GitHub Actions with npm provenance. On other
+platforms, such as Alpine Linux, use the Python package below.
+
+---
+
+### pipx
 
 ```bash
 pipx install depsly
@@ -68,22 +84,28 @@ pipx install --python python3.11 depsly
 pip install depsly
 ```
 
-### npm, no Python needed (unreleased)
+Python 3.11 or newer is required.
 
-```bash
-npx depsly analyze package-lock.json
-```
+---
 
-The npm package runs a standalone build of the same CLI on macOS (arm64,
-x64), Linux with glibc (arm64, x64) and Windows (x64). It has no install
-scripts and is published from GitHub Actions with npm provenance.
+### Supported lockfiles
+
+| Lockfile | Versions |
+| --- | --- |
+| `package-lock.json` | npm lockfileVersion 1, 2 and 3 |
+| `yarn.lock` | Yarn Classic (v1). Reads `package.json` next to it |
+| `pnpm-lock.yaml` | pnpm, including workspaces |
+
+Every command reads the lockfile locally. Nothing is installed and no network
+calls are made.
 
 ---
 
 ## 🚀 Quick Start
 
 Replace `package-lock.json` in the examples below with `yarn.lock` or
-`pnpm-lock.yaml` if your project uses those lockfiles.
+`pnpm-lock.yaml` if your project uses those lockfiles. With npm, put `npx`
+in front of each command, for example `npx depsly analyze package-lock.json`.
 
 ### Analyze your dependency graph
 
@@ -161,8 +183,46 @@ depsly diff /tmp/base/package-lock.json package-lock.json
 
 Lists added, removed and updated packages, new duplicate versions, and how many
 new packages each direct dependency brings in. Use `--format markdown` for a pull
-request or CI summary, or `--format json` for scripts. For `yarn.lock`, copy
-`package.json` next to it as well.
+request or CI summary, or `--format json` for scripts.
+
+Keep the lockfile's own filename (`package-lock.json`, `yarn.lock` or
+`pnpm-lock.yaml`) for the base copy, because Depsly picks the parser from the
+filename. For `yarn.lock`, copy `package.json` next to it as well:
+
+```bash
+git show main:package.json > /tmp/base/package.json
+```
+
+`diff` exits with status 0 whatever changed, so it reports and does not block a
+merge.
+
+---
+
+### Add a dependency summary to pull requests (GitHub Actions)
+
+```yaml
+name: Dependency diff
+on: pull_request
+
+jobs:
+  depsly:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Summarize dependency changes
+        run: |
+          mkdir -p /tmp/base
+          git show "origin/${{ github.base_ref }}:package-lock.json" > /tmp/base/package-lock.json
+          npx --yes depsly diff /tmp/base/package-lock.json package-lock.json --format markdown >> "$GITHUB_STEP_SUMMARY"
+```
+
+The summary appears on the workflow run page. Change `package-lock.json` to your
+lockfile's path if it lives in a subfolder.
 
 ---
 
@@ -247,6 +307,37 @@ analyze → recommend → trace → simulate-remove
               graph-html
 ```
 
+When reviewing a branch or pull request, use `diff` on the base and new
+lockfiles.
+
+---
+
+## 📖 Command Reference
+
+| Command | What it does | Options |
+| --- | --- | --- |
+| `analyze LOCKFILE` | Package counts, depth, fanout, blast radius and a project risk score (0-100) | `--json`, `--fanout-limit N` (default 10) |
+| `recommend LOCKFILE` | Ranks packages and suggests an action for each | `--json`, `--limit N` (default 10) |
+| `trace LOCKFILE PACKAGE` | Shortest paths from your project to a package, to show why it is installed | `--json`, `--max-paths N` (default 3) |
+| `simulate-remove LOCKFILE PACKAGE` | Packages that would no longer be needed if one were removed. Does not change any files | `--json` |
+| `diff BEFORE AFTER` | Added, removed and updated packages between two lockfiles | `--format text\|json\|markdown` |
+| `save-scan LOCKFILE` | Saves the `recommend --json` result to `~/.depsly/scans/` | `--limit N` (default 10) |
+| `list-scans` | Lists saved scans by project and date | `--project NAME` |
+| `compare-scans BEFORE AFTER` | Compares totals, depth and top recommendation between two saved scans | `--json` |
+| `graph-html LOCKFILE` | Writes an interactive HTML explorer, by default next to the lockfile | `--output PATH`, `--open` |
+| `telemetry status\|enable\|disable` | Shows or changes the opt-in usage telemetry setting | |
+| `support` | Shows how to support development | |
+
+`PACKAGE` is a name (`lodash`) or a name and version (`lodash@4.17.21`).
+
+Every lockfile command includes devDependencies by default. Pass `--no-dev` to
+leave them out.
+
+Environment variables:
+
+- `DEPSLY_HOME` sets where saved scans and settings are kept (default `~/.depsly`).
+- `DEPSLY_TELEMETRY=0` turns telemetry off whatever the saved setting.
+
 ---
 
 ## ⚠️ Important
@@ -262,6 +353,16 @@ Does not guarantee install, build, or runtime correctness.
 - No account required  
 - No rate limits  
 - Fully deterministic  
+
+---
+
+## 📊 Telemetry
+
+Telemetry is off unless you turn it on with `depsly telemetry enable`. When on,
+it sends anonymous command-level events, such as which command ran, whether it
+succeeded and a rough project-size bucket. It never sends lockfile contents,
+package names or file paths. Run `depsly telemetry show-sample` to see an
+example event, and read [TELEMETRY.md](TELEMETRY.md) for the full list of fields.
 
 ---
 
@@ -295,19 +396,16 @@ depsly list-scans --help
 depsly compare-scans --help
 depsly diff --help
 depsly graph-html --help
+depsly telemetry --help
 ```
 
-Example:
-
-```bash
-depsly recommend package-lock.json
-```
+See also the [command reference](#-command-reference) above.
 
 ---
 
 ## 🚧 Status
 
-Early release (v0.1.16)
+Early release (v0.1.17)
 
 Core features are stable:
 - analyze
@@ -321,8 +419,10 @@ Core features are stable:
 - save-scan
 - list-scans
 - compare-scans
-- diff (unreleased)
-- package-lock.json v1 support
+- diff, with text, JSON and Markdown output
+- npm package (`npx depsly`) for macOS, Linux (glibc) and Windows
+- package-lock.json v1, v2 and v3 support
+- yarn.lock (Yarn Classic v1) support
 - pnpm-lock.yaml support
 - graph-html
   Explorer-first HTML report with collapsible tree, path view, and neighborhood graph

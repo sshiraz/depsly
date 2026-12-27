@@ -127,3 +127,25 @@ class TestTraceCli:
         result = runner.invoke(cli, ["trace", str(lockfile), "missing@0.0.0"])
         assert result.exit_code == 0
         assert result.output.strip() == "Package 'missing@0.0.0' not found in the dependency graph."
+
+    def test_trace_resolves_bare_package_name(self, tmp_path):
+        lockfile = tmp_path / "package-lock.json"
+        lockfile.write_text(json.dumps(shared_lockfile()))
+
+        runner = CliRunner()
+        result = runner.invoke(cli, ["trace", str(lockfile), "C", "--json"])
+        assert result.exit_code == 0
+
+        parsed = json.loads(result.output)
+        assert parsed["result"]["package_key"] == "C@1.0.0"
+        assert parsed["result"]["package_found"] is True
+        assert parsed["result"]["path_count"] == 2
+
+    def test_trace_bare_name_not_found_keeps_original_name(self, tmp_path):
+        lockfile = tmp_path / "package-lock.json"
+        lockfile.write_text(json.dumps(shared_lockfile()))
+
+        runner = CliRunner()
+        result = runner.invoke(cli, ["trace", str(lockfile), "missing"])
+        assert result.exit_code == 0
+        assert result.output.strip() == "Package 'missing' not found in the dependency graph."
