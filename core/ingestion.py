@@ -205,6 +205,11 @@ def parse_pnpm_lock(
         if not isinstance(importer_data, dict):
             continue
         importer_key, importer_name = _pnpm_importer_key(lockfile, importer_path)
+        if importer_key in normalized_packages:
+            # Without package.json files (a lockfile taken from another commit), names
+            # fall back to the directory name, which several workspaces can share.
+            importer_name = importer_path
+            importer_key = f"{importer_path}@0.0.0"
         importer_keys_by_path[importer_path] = importer_key
         importer_keys_by_name[importer_name] = importer_key
         normalized_packages.setdefault(
