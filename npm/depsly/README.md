@@ -5,6 +5,7 @@ Local-first structural dependency analysis for npm, Yarn and pnpm lockfiles.
 ```
 npx depsly analyze package-lock.json
 npx depsly recommend package-lock.json
+npx depsly diff main.package-lock.json package-lock.json --format markdown
 ```
 
 Run `npx depsly --help` for every command.

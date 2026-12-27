@@ -3,9 +3,9 @@
     python release/smoke_test.py dist-bin/depsly
     python release/smoke_test.py node path/to/depsly.js
 
-Runs --help and `analyze --json` on the npm and pnpm fixtures in release/smoke,
-which also proves the bundled data file and the lazily imported PyYAML made it
-into the build.
+Runs --help, `analyze --json` on the npm and pnpm fixtures in release/smoke,
+and `diff` between two npm lockfiles. The pnpm run also proves that the bundled
+data file and the lazily imported PyYAML made it into the build.
 """
 
 from __future__ import annotations
@@ -61,6 +61,20 @@ def main(argv: list[str]) -> int:
         if actual != expected:
             raise SystemExit(f"FAILED: analyze {name}: expected {expected}, got {actual}")
         print(f"ok  analyze {name}")
+
+    output = run(
+        command,
+        "diff",
+        str(SMOKE / "package-lock.json"),
+        str(SMOKE / "package-lock.after.json"),
+        "--format",
+        "json",
+    )
+    diff = json.loads(output)
+    added = [entry["name"] for entry in diff["direct"]["added"]]
+    if diff["summary"]["total"] != {"before": 6, "after": 7, "delta": 1} or added != ["chalk"]:
+        raise SystemExit(f"FAILED: diff: unexpected result {diff['summary']['total']}, added {added}")
+    print("ok  diff package-lock.json package-lock.after.json")
 
     print("smoke test passed")
     return 0
