@@ -1,16 +1,21 @@
 """Assemble the npm packages for a release from prebuilt binaries.
 
-    python release/build_npm_packages.py --version 0.1.17 \
-        --binaries artifacts/ --out npm-dist/
+    python release/build_npm_packages.py --version 0.1.18 \
+        --binaries bins/ --archives artifacts/ --out npm-dist/
 
 --binaries holds one folder per platform, named like the platform key
 (darwin-arm64/, linux-x64/, ...), each containing the PyInstaller output:
 depsly or depsly.exe plus its _internal/ folder. This is the layout the release
 workflow unpacks its build artifacts into.
 
-Writes npm-dist/<platform>/ (one package per binary, e.g. @depsly/darwin-arm64)
-and npm-dist/depsly/ (the launcher package that lists them as
-optionalDependencies at the same exact version).
+--archives holds the release archives, depsly-<platform>.tar.gz, one per
+platform. They are attached to the GitHub Release, and their SHA-256 values go
+into the launcher's bin/checksums.json, so the launcher can download and check
+the binary for a platform that has no npm package.
+
+Writes npm-dist/<platform>/ for the platforms in NPM_PLATFORMS (one package per
+binary, e.g. @depsly/win32-x64) and npm-dist/depsly/ (the launcher package that
+lists them as optionalDependencies at the same exact version).
 
 --bootstrap writes binary-less 0.0.1 placeholders of the platform packages
 instead. Publish those once by hand so the packages exist and npm trusted
@@ -20,6 +25,7 @@ publishing can be configured for them; see docs/npm_release.md.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -41,6 +47,13 @@ PLATFORMS: dict[str, tuple[str, str, str]] = {
     "linux-x64": ("linux", "x64", "Linux x64 (glibc)"),
     "win32-x64": ("win32", "x64", "Windows x64"),
 }
+
+# Platforms whose binary is published as an npm package. npm's publish-time
+# malware scan blocked the macOS and Linux packages at 0.1.17 (PyInstaller
+# builds), so those platforms are served from GitHub Releases instead; see
+# docs/npm_release.md. Windows passed, and npm installs are faster and work
+# offline, so it stays on npm.
+NPM_PLATFORMS: tuple[str, ...] = ("win32-x64",)
 
 SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 
@@ -123,14 +136,31 @@ def copy_build(source: Path, dest: Path) -> None:
             shutil.copy2(item, target)
 
 
-def build_launcher_package(version: str, out: Path) -> Path:
+def archive_name(key: str) -> str:
+    return f"depsly-{key}.tar.gz"
+
+
+def archive_checksums(archives: Path, version: str) -> dict:
+    """SHA-256 of each platform's release archive, as the launcher reads it."""
+    assets = {}
+    for key in PLATFORMS:
+        archive = archives / archive_name(key)
+        if not archive.is_file():
+            raise SystemExit(f"missing release archive for {key}: {archive}")
+        assets[key] = {"file": archive.name, "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}
+    return {"version": version, "assets": assets}
+
+
+def build_launcher_package(version: str, out: Path, npm_keys: list[str], checksums: dict | None) -> Path:
     pkg = out / "depsly"
     shutil.copytree(TEMPLATE, pkg)
     shutil.copy2(ROOT / "LICENSE", pkg / "LICENSE")
     manifest = json.loads((TEMPLATE / "package.json").read_text(encoding="utf-8"))
     manifest["version"] = version
-    manifest["optionalDependencies"] = {f"{SCOPE}/{key}": version for key in PLATFORMS}
+    manifest["optionalDependencies"] = {f"{SCOPE}/{key}": version for key in npm_keys}
     write_json(pkg / "package.json", manifest)
+    if checksums is not None:
+        write_json(pkg / "bin" / "checksums.json", checksums)
     return pkg
 
 
@@ -142,10 +172,15 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--binaries", type=Path, help="Folder with one subfolder of binaries per platform.")
     group.add_argument("--bootstrap", action="store_true", help="Write binary-less placeholder platform packages.")
     parser.add_argument(
+        "--archives",
+        type=Path,
+        help="Folder with the release archives (depsly-<platform>.tar.gz) to record checksums for.",
+    )
+    parser.add_argument(
         "--only",
         action="append",
         choices=sorted(PLATFORMS),
-        help="Build only these platform packages (repeatable). For local testing; releases build all.",
+        help=f"Build these platform packages (repeatable). Default: {', '.join(NPM_PLATFORMS)}.",
     )
     args = parser.parse_args(argv)
 
@@ -156,10 +191,16 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"output folder is not empty: {args.out}")
     args.out.mkdir(parents=True, exist_ok=True)
 
-    keys = args.only or list(PLATFORMS)
+    if args.bootstrap:
+        keys = args.only or list(PLATFORMS)
+    else:
+        keys = args.only or list(NPM_PLATFORMS)
+        if args.archives is None:
+            parser.error("--archives is required with --binaries")
+    checksums = archive_checksums(args.archives, args.version) if args.archives else None
     built = [build_platform_package(key, args.version, args.out, args.binaries) for key in keys]
     if not args.bootstrap:
-        built.append(build_launcher_package(args.version, args.out))
+        built.append(build_launcher_package(args.version, args.out, keys, checksums))
     for pkg in built:
         print(pkg)
     return 0

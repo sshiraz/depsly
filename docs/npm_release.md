@@ -9,19 +9,36 @@ setup, and how to release.
 - `release/build_binary.py` uses PyInstaller to build a standalone folder
   (`depsly` or `depsly.exe` plus `_internal/`) that bundles Python, click and
   PyYAML.
-- Each platform's build is published as its own npm package:
-  `@depsly/darwin-arm64`, `@depsly/darwin-x64`, `@depsly/linux-arm64`,
-  `@depsly/linux-x64` and `@depsly/win32-x64`. Each declares `os`, `cpu` and,
-  on Linux, `libc`, so npm installs only the one that matches the machine.
-- The `depsly` package is a small launcher (`npm/depsly/bin/depsly.js`). It
-  lists the platform packages as `optionalDependencies` at the same exact
-  version, finds the installed binary and runs it with the user's arguments.
-- No package has an install script, and none downloads anything at install
-  time. Security scanners flag install scripts, and Depsly's buyers run them.
+- Every platform's build is attached to the GitHub Release for the tag as
+  `depsly-<platform>.tar.gz`, with a `SHA256SUMS` file.
+- The `depsly` npm package is a small launcher (`npm/depsly/bin/depsly.js`)
+  that finds the binary and runs it with the user's arguments. It looks, in
+  order, at `DEPSLY_BINARY`; an installed platform package; then the GitHub
+  Release. It downloads the archive for its platform on first run, checks it
+  against `bin/checksums.json` (the SHA-256 of every archive, written at
+  release time and covered by npm provenance), unpacks it into a cache folder
+  and reuses it afterwards. A file that does not match is never run.
+- Windows is also published as an npm package, `@depsly/win32-x64`, which the
+  launcher lists as an optional dependency, so Windows installs need no
+  download at run time. `NPM_PLATFORMS` in `release/build_npm_packages.py`
+  lists the platforms published this way.
+- No package has an install script. Security scanners flag install scripts,
+  and Depsly's buyers run them.
 - `.github/workflows/release-npm.yml` builds all five platforms, smoke tests
-  each binary, smoke tests the packed packages through `npx` on Linux, then
+  each binary, smoke tests the launcher's download path through `npx` on
+  Linux against a local copy of the release, creates the GitHub Release, then
   publishes with npm trusted publishing. That needs no stored npm token and
   attaches provenance to every package.
+
+### Why macOS and Linux come from GitHub Releases
+
+At 0.1.17, npm's publish-time malware scan blocked `@depsly/darwin-arm64`,
+`@depsly/darwin-x64`, `@depsly/linux-arm64` and `@depsly/linux-x64` (most
+likely because they are PyInstaller bundles) and suspended their trusted
+publishers. The Windows package and the launcher passed. A reinstatement
+request is open with npm. Until npm restores those packages, those platforms
+are served from GitHub Releases; if it does, they can go back on npm by adding
+them to `NPM_PLATFORMS`, and the launcher will prefer the npm package again.
 
 ### Choices and their reasons
 
@@ -36,7 +53,16 @@ setup, and how to release.
   Alpine and other musl systems are not supported; the launcher says so and
   points to `pip install depsly`.
 - **The size:** about 10 MB to download and 26 MB on disk per platform,
-  because Python is bundled. `npx` caches it after the first run.
+  because Python is bundled. `npx` caches the npm package, and the launcher
+  caches a downloaded binary per version (`~/Library/Caches/depsly`,
+  `~/.cache/depsly` or `%LOCALAPPDATA%\depsly\Cache`; `DEPSLY_CACHE_DIR`
+  overrides it). Old versions' folders are not cleaned up automatically.
+- **Run-time download, not install-time.** Downloading in an install script
+  is what scanners flag. The launcher downloads only when it is first run,
+  only from the release named in its own `checksums.json`, and only runs the
+  file if its SHA-256 matches. `DEPSLY_NO_DOWNLOAD=1` turns it off; behind a
+  proxy that Node does not pick up, set `DEPSLY_BINARY` or use pip.
+  `DEPSLY_DOWNLOAD_BASE` points it at a mirror; the checksum still applies.
 
 ### Known risks
 
@@ -66,9 +92,9 @@ publishing can be turned on for them.
    then Environments, and create one named `npm`. Add yourself as a required
    reviewer if every npm release should wait for your approval.
 
-3. **Turn on trusted publishing for all six packages.** On npmjs.com, open
-   each of `depsly` and the five `@depsly/*` packages, then Settings, then
-   Trusted Publisher, and choose GitHub Actions:
+3. **Turn on trusted publishing for the published packages** (`depsly` and
+   those in `NPM_PLATFORMS`). On npmjs.com, open each one, then Settings,
+   then Trusted Publisher, and choose GitHub Actions:
    - Organization or user: `sshiraz`
    - Repository: `depsly`
    - Workflow filename: `release-npm.yml`
@@ -90,16 +116,22 @@ publishing can be turned on for them.
    git push origin v0.1.17
    ```
 
-3. The workflow builds, tests and publishes all six npm packages. A version
-   with a prerelease suffix such as `0.2.0-rc.1` is published under the `next`
-   tag instead of `latest`.
+3. The workflow builds and tests everything, creates the GitHub Release with
+   the five archives, then publishes the npm packages. A version with a
+   prerelease suffix such as `0.2.0-rc.1` is published under the `next` tag
+   instead of `latest`, and its GitHub Release is marked as a prerelease.
+   The publish job needs `contents: write` for the release; it runs only
+   after the `npm` environment's approval.
 4. Publish to PyPI as before (`python -m build`, then `twine upload`). That is
    still manual.
 
 To check the pipeline without publishing, run the workflow by hand from the
 Actions tab on any branch: it builds and smoke tests everything and runs
 `npm publish --dry-run`. To retry a publish that failed partway, run it by hand
-on the tag with "publish" ticked; versions already on npm are skipped.
+on the tag with "publish" ticked; versions already on npm are skipped, and an
+existing GitHub Release is reused if its `SHA256SUMS` matches. If the builds
+were redone (new artifacts) before the launcher reached npm, delete the
+GitHub Release first, because the launcher pins the archives' checksums.
 
 After the first real release, mark the placeholder as superseded:
 
@@ -116,13 +148,25 @@ python -m venv .venv-release
 .venv-release/bin/python release/smoke_test.py dist-bin/depsly/depsly
 ```
 
-To test the npm packages for your own platform only:
+To test the launcher's download path with your own build, put an archive for
+each platform in a folder (copies of yours will do for the others; only your
+platform's is downloaded), build the packages, and serve the archives as a
+stand-in for GitHub Releases:
 
 ```bash
-mkdir -p bins/darwin-arm64 && cp -R dist-bin/depsly/ bins/darwin-arm64/
-python release/build_npm_packages.py --version 0.1.17 --binaries bins \
-  --out npm-dist --only darwin-arm64
+mkdir -p bins/darwin-arm64 archives site/v0.1.18
+cp -R dist-bin/depsly/ bins/darwin-arm64/
+tar -czf archives/depsly-darwin-arm64.tar.gz -C dist-bin/depsly .
+for k in darwin-x64 linux-arm64 linux-x64 win32-x64; do
+  cp archives/depsly-darwin-arm64.tar.gz archives/depsly-$k.tar.gz
+done
+cp archives/*.tar.gz site/v0.1.18/
+python release/build_npm_packages.py --version 0.1.18 --binaries bins \
+  --archives archives --out npm-dist --only darwin-arm64
+python -m http.server 8765 --directory site &
 ```
 
-Then `npm pack` each folder in `npm-dist/` and `npm install` both tarballs into
-a scratch project.
+Then `npm pack npm-dist/depsly`, `npm install` the tarball into a scratch
+project, and run `DEPSLY_DOWNLOAD_BASE=http://127.0.0.1:8765 npx depsly --help`.
+Installing only the launcher tarball leaves the platform package out, so the
+launcher takes the download path.

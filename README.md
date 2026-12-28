@@ -58,9 +58,12 @@ npx depsly analyze package-lock.json
 Or install it into a project with `npm install --save-dev depsly`.
 
 The npm package runs a standalone build of the same CLI on macOS (arm64,
-x64), Linux with glibc (arm64, x64) and Windows (x64). It has no install
-scripts and is published from GitHub Actions with npm provenance. On other
-platforms, such as Alpine Linux, use the Python package below.
+x64), Linux with glibc (arm64, x64) and Windows (x64). On macOS and Linux it
+downloads that build from this repo's GitHub Releases on first run, checks its
+SHA-256 against the value recorded at release time, and caches it; on Windows
+npm installs it directly. It has no install scripts and is published from
+GitHub Actions with npm provenance. On other platforms, such as Alpine Linux,
+use the Python package below.
 
 ---
 
@@ -405,7 +408,7 @@ See also the [command reference](#-command-reference) above.
 
 ## 🚧 Status
 
-Early release (v0.1.17)
+Early release (v0.1.18)
 
 Core features are stable:
 - analyze

@@ -31,13 +31,31 @@ Keep the lockfile's own filename for the base copy. For `yarn.lock`, copy
 ## About this package
 
 This package runs a standalone build of the depsly CLI, so you do not need
-Python. npm installs only the binary for your platform: macOS (arm64, x64),
-Linux with glibc (arm64, x64) and Windows (x64). On anything else, such as
-Alpine Linux, install the Python package instead: `pip install depsly`.
+Python. It works on macOS (arm64, x64), Linux with glibc (arm64, x64) and
+Windows (x64). On anything else, such as Alpine Linux, install the Python
+package instead: `pip install depsly`.
+
+Where the binary comes from:
+
+- **Windows:** npm installs it as the optional dependency `@depsly/win32-x64`.
+- **macOS and Linux:** on first run, the launcher downloads the binary for
+  your platform from this version's
+  [GitHub Release](https://github.com/sshiraz/depsly/releases), checks it
+  against the SHA-256 recorded in the npm package at release time, and keeps
+  it in a cache folder (`~/Library/Caches/depsly` on macOS, `~/.cache/depsly`
+  on Linux). Later runs use the cached copy and need no network. A file that
+  does not match its checksum is never run.
 
 The package has no install scripts. Each release is built and published from
 GitHub Actions with npm provenance, so you can check which commit and workflow
 produced it.
+
+Settings:
+
+- `DEPSLY_BINARY=/path/to/depsly` runs that binary instead.
+- `DEPSLY_CACHE_DIR` changes where downloaded binaries are kept.
+- `DEPSLY_NO_DOWNLOAD=1` turns off downloading, for machines that must not
+  fetch anything at run time.
 
 Telemetry is off unless you run `depsly telemetry enable`, and it never sends
 lockfile contents or package names.
