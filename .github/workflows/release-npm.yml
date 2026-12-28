@@ -55,7 +55,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { key: darwin-arm64, runner: macos-15, exe: depsly }
+          # macos-26 is GitHub's main Apple Silicon pool; macos-15 arm64 jobs
+          # sat unassigned for capacity. The binary's minimum macOS comes from
+          # the Python and PyInstaller builds, not the runner (checked below).
+          - { key: darwin-arm64, runner: macos-26, exe: depsly }
           - { key: darwin-x64, runner: macos-15-intel, exe: depsly }
           # Built on 22.04 so the binary needs only glibc 2.35, not 24.04's 2.39.
           - { key: linux-x64, runner: ubuntu-22.04, exe: depsly }
@@ -78,6 +81,21 @@ jobs:
         run: python release/build_binary.py
       - name: Smoke test binary
         run: python release/smoke_test.py "dist-bin/depsly/${{ matrix.exe }}"
+      # Keep supporting macOS 11+, whichever runner built it.
+      - name: Check minimum macOS version
+        if: runner.os == 'macOS'
+        run: |
+          status=0
+          while IFS= read -r -d '' file; do
+            minos=$(otool -l "$file" 2>/dev/null | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}')
+            [ -n "$minos" ] || continue
+            if [ "$(printf '%s\n' "$minos" 11.0 | sort -V | tail -1)" != "11.0" ]; then
+              echo "::error::$file needs macOS $minos; the release supports macOS 11 and newer"
+              status=1
+            fi
+          done < <(find dist-bin/depsly -type f \( -name depsly -o -name '*.dylib' -o -name '*.so' -o -name Python \) -print0)
+          [ "$status" = 0 ] && echo "All Mach-O files support macOS 11.0 or older"
+          exit "$status"
       # Artifacts lose file modes, so ship the build as a tarball.
       - name: Pack build
         run: tar -czf "depsly-${{ matrix.key }}.tar.gz" -C dist-bin/depsly .
