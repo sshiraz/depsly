@@ -1,6 +1,8 @@
-# Builds the standalone depsly binary on five platforms and publishes the npm
-# packages (`depsly` plus `@depsly/<platform>`) with npm trusted publishing,
-# which also attaches provenance. See docs/npm_release.md.
+# Builds the standalone depsly binary on five platforms, attaches the builds to
+# the GitHub Release for the tag, and publishes the npm packages (`depsly` plus
+# the platform packages in NPM_PLATFORMS) with npm trusted publishing, which
+# also attaches provenance. The launcher downloads binaries for the other
+# platforms from the GitHub Release. See docs/npm_release.md.
 #
 # - Pushing a tag vX.Y.Z builds, smoke tests and publishes.
 # - Running it by hand builds, smoke tests and does an `npm publish --dry-run`.
@@ -93,7 +95,7 @@ jobs:
     # (Settings > Environments > npm). Name it in the npm trusted publisher too.
     environment: npm
     permissions:
-      contents: read
+      contents: write # create the GitHub Release and attach the binaries
       id-token: write # npm trusted publishing and provenance
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -124,15 +126,57 @@ jobs:
             mkdir -p "bins/$key"
             tar -xzf "$archive" -C "bins/$key"
           done
-          python release/build_npm_packages.py --version "$VERSION" --binaries bins --out npm-dist
-      - name: Smoke test the packed packages through npx
+          python release/build_npm_packages.py --version "$VERSION" --binaries bins --archives artifacts --out npm-dist
+          (cd artifacts && sha256sum depsly-*.tar.gz > SHA256SUMS && cat SHA256SUMS)
+      # Linux has no npm platform package, so this runs the launcher's download
+      # path: it fetches the archive from a local stand-in for GitHub Releases,
+      # checks its SHA-256 against checksums.json, then runs from the cache.
+      - name: Smoke test the packed launcher through npx
         run: |
-          mkdir -p tarballs smoke-project
+          mkdir -p tarballs smoke-project "release-site/v$VERSION"
           for dir in npm-dist/*/; do (cd "$dir" && npm pack --pack-destination ../../tarballs); done
+          cp artifacts/depsly-*.tar.gz "release-site/v$VERSION/"
+          python -m http.server 8765 --bind 127.0.0.1 --directory release-site > /dev/null 2>&1 &
+          server=$!
+          for _ in $(seq 50); do curl -fs -o /dev/null http://127.0.0.1:8765/ && break; sleep 0.2; done
+
           cd smoke-project
           npm init -y > /dev/null
-          npm install --no-audit --no-fund ../tarballs/depsly-linux-x64-*.tgz "../tarballs/depsly-$VERSION.tgz"
+          npm install --no-audit --no-fund "../tarballs/depsly-$VERSION.tgz"
+          export DEPSLY_DOWNLOAD_BASE=http://127.0.0.1:8765 DEPSLY_CACHE_DIR="$RUNNER_TEMP/depsly-cache"
           python ../release/smoke_test.py npx --no-install depsly
+          test -x "$DEPSLY_CACHE_DIR/$VERSION/linux-x64/depsly"
+
+          # Second run: from the cache, with the "release" offline.
+          kill "$server"
+          python ../release/smoke_test.py npx --no-install depsly
+      # Before npm, so the launcher never points at a release that is not there.
+      - name: Attach the binaries to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$VERSION"
+          if [ "$PUBLISH" != "true" ]; then
+            echo "Dry run: would attach these to the GitHub Release $tag:"
+            ls -l artifacts/depsly-*.tar.gz artifacts/SHA256SUMS
+            exit 0
+          fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            # A rerun. The launcher pins these checksums, so the files must match.
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --output existing-SHA256SUMS
+            if ! cmp -s existing-SHA256SUMS artifacts/SHA256SUMS; then
+              echo "::error::Release $tag already has different binaries. If depsly@$VERSION is not on npm yet, delete the release and rerun."
+              diff existing-SHA256SUMS artifacts/SHA256SUMS || true
+              exit 1
+            fi
+            echo "Release $tag already has these binaries"
+            exit 0
+          fi
+          flags=()
+          case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$tag" "${flags[@]}" \
+            --notes "Standalone depsly binaries, used by \`npx depsly\`. The npm launcher downloads the one for your platform on first run and checks it against SHA256SUMS. Or install with Python: \`pip install depsly\`." \
+            artifacts/depsly-*.tar.gz artifacts/SHA256SUMS
       - name: Publish
         run: |
           flags=(--access public)
